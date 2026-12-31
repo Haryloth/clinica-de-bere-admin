@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Clinica de Bere · Administrare locații</title>
+<style>
+/* O singură pagină, fără alte fișiere: se poate pune pe orice găzduire.
+   Tot ce contează pentru siguranță se verifică pe server (Supabase): fără autentificare, pagina nu poate schimba nimic. */
+:root{
+  color-scheme:dark;
+  --ink:#0b0907; --ink2:#17110c; --ink3:#221912; --txt:#f3e9d8; --mut:rgba(243,233,216,.66);
+  --linie:rgba(245,233,214,.14); --amber:#f6c20f; --ok:#8fd694; --rau:#ff8a73;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --serif:Georgia,"Times New Roman",serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--ink);color:var(--txt);font:400 16px/1.45 var(--sans)}
+main{max-width:640px;margin:0 auto;padding:16px 16px 60px;display:flex;flex-direction:column;gap:14px}
+h1,h2{font-family:var(--serif);margin:0;line-height:1.2}
+h1{font-size:24px} h2{font-size:19px}
+p{margin:0} .mut{color:var(--mut);font-size:14px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.card{background:var(--ink2);border:1px solid var(--linie);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.card.ascuns{opacity:.6}
+.btn{border:0;border-radius:12px;padding:12px 16px;font-weight:600;background:var(--amber);color:var(--ink)}
+.btn.sec{background:var(--ink3);color:var(--txt);border:1px solid var(--linie)}
+.btn.rau{background:none;color:var(--rau);border:1px solid var(--rau)}
+.btn[disabled]{opacity:.5;cursor:default}
+.rand{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rand>.creste{flex:1 1 160px}
+.camp{display:flex;flex-direction:column;gap:4px}
+.camp label{font-size:13px;color:var(--mut)}
+.camp input,.camp select{background:var(--ink3);border:1px solid var(--linie);border-radius:10px;padding:11px;width:100%}
+.bife{display:flex;flex-wrap:wrap;gap:8px}
+.bifa{display:flex;align-items:center;gap:7px;border:1px solid var(--linie);border-radius:99px;padding:7px 13px;font-size:14px;cursor:pointer;user-select:none}
+.bifa input{accent-color:var(--amber);width:18px;height:18px;margin:0}
+.bifa:has(input:checked){border-color:var(--amber)}
+.bifa:has(input:disabled){opacity:.6}
+.mesaj{font-size:14px;min-height:20px}
+.mesaj.ok{color:var(--ok)} .mesaj.rau{color:var(--rau)}
+.sus{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.link{background:none;border:0;padding:0;color:var(--amber);font-weight:600;font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="sus">
+    <h1>Locații Terapia</h1>
+    <button class="link" id="iesi" hidden>Ieși din cont</button>
+  </div>
+
+  <!-- Autentificare -->
+  <form class="card" id="login" hidden>
+    <p class="mut">Pagina de administrare a Clinicii de Bere. Intră cu e-mailul și parola de administrator.</p>
+    <div class="camp"><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required></div>
+    <div class="camp"><label for="parola">Parolă</label><input id="parola" type="password" autocomplete="current-password" required></div>
+    <button class="btn" id="intra">Intră</button>
+    <p class="mesaj rau" id="login-msg" role="alert"></p>
+  </form>
+
+  <!-- Lista -->
+  <section id="panou" hidden style="display:flex;flex-direction:column;gap:14px">
+    <p class="mut" id="sumar"></p>
+    <div class="rand">
+      <div class="camp creste"><label for="cauta">Caută după nume sau adresă</label><input id="cauta" type="search"></div>
+      <button class="btn" id="adauga" style="align-self:flex-end">Adaugă un loc</button>
+    </div>
+    <p class="mesaj" id="msg" role="status"></p>
+    <div id="lista" style="display:flex;flex-direction:column;gap:12px"></div>
+  </section>
+
+  <!-- Formular de adăugare / schimbare -->
+  <form class="card" id="form" hidden>
+    <h2 id="form-titlu">Loc nou</h2>
+    <div class="camp"><label for="f-nume">Nume</label><input id="f-nume" required maxlength="120"></div>
+    <div class="camp"><label for="f-adresa">Adresă (stradă și număr)</label><input id="f-adresa" required maxlength="200"></div>
+    <div class="rand">
+      <div class="camp creste"><label for="f-localitate">Localitate</label><input id="f-localitate" required maxlength="80"></div>
+      <div class="camp creste"><label for="f-tip">Tip</label><select id="f-tip"><option value="local">Local (bar, restaurant)</option><option value="magazin">Magazin</option><option value="fabrica">Fabrica</option></select></div>
+    </div>
+    <div class="camp">
+      <label for="f-coord">Coordonate din Google Maps</label>
+      <input id="f-coord" required placeholder="45.7552, 21.2073" inputmode="text">
+      <span class="mut">În Google Maps ține apăsat pe loc, apoi copiază cele două numere afișate și lipește-le aici.</span>
+    </div>
+    <p class="mut">Sortimentele și felul de servire le bifezi în listă, după salvare.</p>
+    <div class="rand">
+      <button class="btn creste" id="salveaza">Salvează</button>
+      <button class="btn sec creste" type="button" id="renunta">Renunță</button>
+    </div>
+    <p class="mesaj rau" id="form-msg" role="alert"></p>
+  </form>
+</main>
+
+<script>
+const URL_SB = 'https://zgutwppijiejxnesibqt.supabase.co';
+const CHEIE = 'sb_publishable_ukO8EMN3VEx7xXIraxyLyw_Y8CvcEgl'; // cheia publică a proiectului; drepturile vin din autentificare
+const SESIUNE = 'cdb-admin-sesiune';
+const BIFE = [['activ', 'Apare în aplicație'], ['draught', 'Draught'], ['sticla', 'Sticlă'], ['gold', 'Gold'], ['platin', 'Platin'], ['citrin', 'Citrin'], ['lilly', 'Lilly']];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let sesiune = null, locuri = [], inLucru = null, deSters = null;
+
+function citesteSesiune() { try { return JSON.parse(localStorage.getItem(SESIUNE)); } catch { return null; } }
+function tineSesiune(s) { sesiune = s; try { s ? localStorage.setItem(SESIUNE, JSON.stringify(s)) : localStorage.removeItem(SESIUNE); } catch {} }
+
+async function auth(cale, corp) {
+  const r = await fetch(`${URL_SB}/auth/v1/${cale}`, { method: 'POST', headers: { apikey: CHEIE, 'Content-Type': 'application/json' }, body: JSON.stringify(corp) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_code || j.msg || j.error_description || 'eroare');
+  return { acces: j.access_token, reimprospatare: j.refresh_token, email: j.user?.email };
+}
+
+/** Cerere către tabelul locatii, cu contul celui autentificat. La sesiune expirată o reînnoiește o dată. */
+async function api(metoda, cale, corp, reincercat) {
+  const r = await fetch(`${URL_SB}/rest/v1/${cale}`, {
+    method: metoda,
+    headers: { apikey: CHEIE, Authorization: `Bearer ${sesiune.acces}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: corp ? JSON.stringify(corp) : undefined,
+  });
+  if (r.status === 401 && !reincercat) {
+    try { tineSesiune(await auth('token?grant_type=refresh_token', { refresh_token: sesiune.reimprospatare })); }
+    catch { tineSesiune(null); arata(); throw new Error('Sesiunea a expirat. Intră din nou.'); }
+    return api(metoda, cale, corp, true);
+  }
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.message || `Eroare ${r.status}`);
+  return j;
+}
+
+function mesaj(text, fel) { const m = $('msg'); m.textContent = text; m.className = 'mesaj ' + (fel || ''); }
+
+function arata() {
+  const logat = !!sesiune;
+  $('login').hidden = logat; $('iesi').hidden = !logat;
+  $('panou').hidden = !logat || !!inLucru; $('form').hidden = !logat || !inLucru;
+}
+
+function deseneaza() {
+  const q = $('cauta').value.trim().toLowerCase();
+  const l = locuri.filter(x => !q || (x.nume + ' ' + x.adresa + ' ' + x.localitate).toLowerCase().includes(q));
+  $('sumar').textContent = `${locuri.filter(x => x.activ).length} locuri apar în aplicație, ${locuri.filter(x => !x.activ).length} sunt ascunse. Schimbările se văd în aplicație la următoarea deschidere a ecranului „Unde bei”.`;
+  $('lista').innerHTML = l.map(x => `
+    <article class="card ${x.activ ? '' : 'ascuns'}" data-id="${x.id}">
+      <div><h2>${esc(x.nume)}</h2><p class="mut">${esc(x.adresa)}, ${esc(x.localitate)}${x.activ ? '' : ' · ascuns'}</p></div>
+      <div class="bife">${BIFE.map(([k, t]) => `<label class="bifa"><input type="checkbox" data-camp="${k}" ${x[k] ? 'checked' : ''}>${t}</label>`).join('')}</div>
+      ${deSters === x.id
+        ? `<div class="rand"><span class="creste">Ștergi definitiv „${esc(x.nume)}”? Dacă vrei doar să nu mai apară, debifează „Apare în aplicație”.</span><button class="btn rau" data-a="sterge-da">Da, șterge</button><button class="btn sec" data-a="sterge-nu">Nu</button></div>`
+        : `<div class="rand"><button class="link" data-a="schimba">Schimbă numele, adresa sau coordonatele</button><span class="creste"></span><button class="link" style="color:var(--rau)" data-a="sterge">Șterge</button></div>`}
+    </article>`).join('') || '<p class="mut">Niciun loc găsit.</p>';
+}
+
+async function incarca() {
+  mesaj('Se încarcă…');
+  try {
+    locuri = await api('GET', 'locatii?select=*&order=nume');
+    // Un cont fără drept de administrator vede doar locurile active și nu poate schimba nimic; îl anunțăm din start.
+    const admin = await fetch(`${URL_SB}/rest/v1/rpc/e_admin`, { method: 'POST', headers: { apikey: CHEIE, Authorization: `Bearer ${sesiune.acces}`, 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.json()).catch(() => false);
+    mesaj(admin === true ? '' : 'Contul acesta nu are drept de administrator: poți vedea lista, dar nu o poți schimba.', admin === true ? '' : 'rau');
+    deseneaza();
+  } catch (e) { mesaj(e.message, 'rau'); }
+}
+
+$('login').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  $('login-msg').textContent = ''; $('intra').disabled = true;
+  try {
+    tineSesiune(await auth('token?grant_type=password', { email: $('email').value.trim(), password: $('parola').value }));
+    $('parola').value = ''; arata(); incarca();
+  } catch (e) {
+    $('login-msg').textContent = e.message === 'invalid_credentials' ? 'E-mailul sau parola nu sunt corecte.' : 'Nu am putut intra în cont. Verifică internetul și încearcă din nou.';
+  } finally { $('intra').disabled = false; }
+});
+$('iesi').addEventListener('click', () => { tineSesiune(null); locuri = []; inLucru = null; arata(); });
+$('cauta').addEventListener('input', deseneaza);
+
+// Bifele se salvează imediat.
+$('lista').addEventListener('change', async ev => {
+  const camp = ev.target.dataset.camp; if (!camp) return;
+  const id = Number(ev.target.closest('[data-id]').dataset.id), loc = locuri.find(x => x.id === id), nou = ev.target.checked;
+  ev.target.disabled = true;
+  try {
+    const [r] = await api('PATCH', `locatii?id=eq.${id}`, { [camp]: nou });
+    if (!r) throw new Error('Nu ai dreptul să schimbi locațiile.');
+    Object.assign(loc, r); mesaj(`Salvat: ${loc.nume}.`, 'ok');
+  } catch (e) { mesaj(`Nu s-a salvat: ${e.message}`, 'rau'); }
+  deseneaza();
+});
+
+$('lista').addEventListener('click', async ev => {
+  const a = ev.target.dataset.a; if (!a) return;
+  const id = Number(ev.target.closest('[data-id]').dataset.id), loc = locuri.find(x => x.id === id);
+  if (a === 'schimba') return deschideForm(loc);
+  if (a === 'sterge') { deSters = id; return deseneaza(); }
+  if (a === 'sterge-nu') { deSters = null; return deseneaza(); }
+  if (a === 'sterge-da') {
+    try {
+      const r = await api('DELETE', `locatii?id=eq.${id}`);
+      if (!r.length) throw new Error('Nu ai dreptul să ștergi locații.');
+      locuri = locuri.filter(x => x.id !== id); mesaj(`Șters: ${loc.nume}.`, 'ok');
+    } catch (e) { mesaj(`Nu s-a șters: ${e.message}`, 'rau'); }
+    deSters = null; deseneaza();
+  }
+});
+
+function deschideForm(loc) {
+  inLucru = loc || {};
+  $('form-titlu').textContent = loc ? `Schimbă: ${loc.nume}` : 'Loc nou';
+  $('f-nume').value = loc?.nume ?? ''; $('f-adresa').value = loc?.adresa ?? '';
+  $('f-localitate').value = loc?.localitate ?? 'Timișoara'; $('f-tip').value = loc?.tip ?? 'local';
+  $('f-coord').value = loc ? `${loc.lat}, ${loc.lng}` : ''; $('form-msg').textContent = '';
+  arata(); window.scrollTo(0, 0); $('f-nume').focus();
+}
+$('adauga').addEventListener('click', () => deschideForm(null));
+$('renunta').addEventListener('click', () => { inLucru = null; arata(); });
+
+/** „45.7552, 21.2073” sau „45,7552 21,2073” → [lat, lng]; null dacă nu sunt două numere din zona României. */
+function coordonate(text) {
+  let n = text.match(/-?\d+\.\d+/g);                       // forma din Google Maps, cu punct
+  if (!n || n.length < 2) n = text.match(/-?\d+,\d+/g)?.map(x => x.replace(',', '.'));   // cu virgulă zecimală
+  if (!n || n.length < 2) return null;
+  const [lat, lng] = n.map(Number);
+  return lat >= 43 && lat <= 49 && lng >= 20 && lng <= 30 ? [lat, lng] : null;
+}
+
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const c = coordonate($('f-coord').value);
+  if (!c) { $('form-msg').textContent = 'Coordonatele nu sunt bune. Trebuie două numere, de exemplu 45.7552, 21.2073 (latitudine, apoi longitudine).'; return; }
+  const date = { nume: $('f-nume').value.trim(), adresa: $('f-adresa').value.trim(), localitate: $('f-localitate').value.trim(), tip: $('f-tip').value, lat: c[0], lng: c[1] };
+  $('salveaza').disabled = true;
+  try {
+    if (inLucru.id) {
+      const [r] = await api('PATCH', `locatii?id=eq.${inLucru.id}`, date);
+      if (!r) throw new Error('Nu ai dreptul să schimbi locațiile.');
+      Object.assign(locuri.find(x => x.id === inLucru.id), r); mesaj(`Salvat: ${r.nume}.`, 'ok');
+    } else {
+      const [r] = await api('POST', 'locatii', date);
+      locuri.push(r); locuri.sort((a, b) => a.nume.localeCompare(b.nume, 'ro'));
+      mesaj(`Adăugat: ${r.nume}. Bifează acum sortimentele pe care le are.`, 'ok'); $('cauta').value = r.nume;
+    }
+    inLucru = null; arata(); deseneaza();
+  } catch (e) {
+    $('form-msg').textContent = `Nu s-a salvat: ${/row-level security|permission/i.test(e.message) ? 'contul acesta nu are drept de administrator.' : e.message}`;
+  } finally { $('salveaza').disabled = false; }
+});
+
+sesiune = citesteSesiune();
+arata();
+if (sesiune) incarca();
+</script>
+</body>
+</html>
