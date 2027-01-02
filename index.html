@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Clinica de Bere · Administrare locații</title>
+<title>Clinica de Bere · Administrare</title>
 <style>
 /* O singură pagină, fără alte fișiere: se poate pune pe orice găzduire.
    Tot ce contează pentru siguranță se verifică pe server (Supabase): fără autentificare, pagina nu poate schimba nimic. */
@@ -44,13 +44,24 @@ button{cursor:pointer}
 .mesaj.ok{color:var(--ok)} .mesaj.rau{color:var(--rau)}
 .sus{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .link{background:none;border:0;padding:0;color:var(--amber);font-weight:600;font-size:14px}
+.taburi{display:flex;gap:8px}
+.tab{flex:1;border:1px solid var(--linie);background:none;border-radius:12px;padding:11px;font-weight:600;color:var(--mut)}
+.tab[aria-selected="true"]{background:var(--ink3);color:var(--txt);border-color:var(--amber)}
+.stare{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;border:1px solid var(--linie)}
+.stare.noua{background:var(--amber);color:var(--ink);border-color:var(--amber)}
+.stare.confirmata{color:var(--amber);border-color:var(--amber)}
+.stare.livrata{color:var(--ok);border-color:var(--ok)}
+.stare.anulata{color:var(--mut);text-decoration:line-through}
+.card a{color:var(--amber)}
+.lazi{margin:0;padding-left:20px}
+.total{font-weight:700;font-size:18px}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
   <div class="sus">
-    <h1>Locații Terapia</h1>
+    <h1>Clinica de Bere</h1>
     <button class="link" id="iesi" hidden>Ieși din cont</button>
   </div>
 
@@ -63,7 +74,27 @@ button{cursor:pointer}
     <p class="mesaj rau" id="login-msg" role="alert"></p>
   </form>
 
-  <!-- Lista -->
+  <div class="taburi" id="taburi" role="tablist" hidden>
+    <button class="tab" role="tab" data-tab="comenzi" aria-selected="true">Comenzi</button>
+    <button class="tab" role="tab" data-tab="locatii" aria-selected="false">Locații</button>
+  </div>
+
+  <!-- Comenzi -->
+  <section id="panou-comenzi" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="rand">
+      <div class="bife" id="filtre-comenzi">
+        <label class="bifa"><input type="radio" name="fc" value="deschise" checked>De făcut</label>
+        <label class="bifa"><input type="radio" name="fc" value="toate">Toate</label>
+      </div>
+      <span class="creste"></span>
+      <button class="link" id="reincarca">Reîncarcă</button>
+    </div>
+    <p class="mut" id="sumar-comenzi"></p>
+    <p class="mesaj" id="msg-comenzi" role="status"></p>
+    <div id="lista-comenzi" style="display:flex;flex-direction:column;gap:12px"></div>
+  </section>
+
+  <!-- Locații -->
   <section id="panou" hidden style="display:flex;flex-direction:column;gap:14px">
     <p class="mut" id="sumar"></p>
     <div class="rand">
@@ -105,7 +136,10 @@ const BIFE = [['activ', 'Apare în aplicație'], ['draught', 'Draught'], ['sticl
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let sesiune = null, locuri = [], inLucru = null, deSters = null;
+const STARI = [['noua', 'Nouă'], ['confirmata', 'Confirmată'], ['livrata', 'Livrată / ridicată'], ['anulata', 'Anulată']];
+const SORT = [['gold', 'Gold'], ['platin', 'Platin'], ['citrin', 'Citrin'], ['lilly', 'Lilly']];
+const PLATA = { pos: 'card la POS', numerar: 'numerar', card: 'card online' };
+let sesiune = null, locuri = [], inLucru = null, deSters = null, comenzi = [], tab = 'comenzi';
 
 function citesteSesiune() { try { return JSON.parse(localStorage.getItem(SESIUNE)); } catch { return null; } }
 function tineSesiune(s) { sesiune = s; try { s ? localStorage.setItem(SESIUNE, JSON.stringify(s)) : localStorage.removeItem(SESIUNE); } catch {} }
@@ -139,8 +173,61 @@ function mesaj(text, fel) { const m = $('msg'); m.textContent = text; m.classNam
 function arata() {
   const logat = !!sesiune;
   $('login').hidden = logat; $('iesi').hidden = !logat;
-  $('panou').hidden = !logat || !!inLucru; $('form').hidden = !logat || !inLucru;
+  $('taburi').hidden = !logat || !!inLucru;
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  $('panou-comenzi').hidden = !logat || tab !== 'comenzi';
+  $('panou').hidden = !logat || tab !== 'locatii' || !!inLucru; $('form').hidden = !logat || !inLucru;
 }
+
+// ——— Comenzi ———
+const ziLunga = iso => new Date(iso + 'T12:00:00').toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' });
+const candva = iso => new Date(iso).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const lada = l => { const p = SORT.filter(([k]) => l[k] > 0); return p.length === 1 ? `Ladă ${p[0][1]}` : 'Ladă mixtă: ' + p.map(([k, n]) => `${l[k]} ${n}`).join(', '); };
+const msgC = (t, fel) => { const m = $('msg-comenzi'); m.textContent = t; m.className = 'mesaj ' + (fel || ''); };
+
+function deseneazaComenzi() {
+  const toate = document.querySelector('input[name=fc]:checked').value === 'toate';
+  const deschise = comenzi.filter(c => c.stare === 'noua' || c.stare === 'confirmata');
+  // Cele de făcut: în ordinea zilei de livrare; toate: cele mai noi întâi.
+  const l = toate ? comenzi : [...deschise].sort((a, b) => a.ziua.localeCompare(b.ziua) || a.id - b.id);
+  $('sumar-comenzi').textContent = `${comenzi.filter(c => c.stare === 'noua').length} noi, ${comenzi.filter(c => c.stare === 'confirmata').length} confirmate, ${comenzi.length} în total${comenzi.length === 300 ? ' (ultimele 300)' : ''}.`;
+  $('lista-comenzi').innerHTML = l.map(c => {
+    const k = c.clienti || {}, tel = String(k.telefon || '').replace(/[^\d+]/g, '');
+    return `<article class="card" data-id="${c.id}">
+      <div class="rand"><h2 class="creste">${esc(c.nr)}</h2><span class="stare ${esc(c.stare)}">${esc(STARI.find(s => s[0] === c.stare)?.[1] ?? c.stare)}</span></div>
+      <p><strong>${c.mod === 'livrare' ? 'Livrare' : 'Ridicare din fabrică'}</strong> · ${esc(ziLunga(c.ziua))}${c.mod === 'livrare' ? ', 14–18' : ', 9–17'}</p>
+      <p>${esc(k.nume || 'Client necunoscut')}${tel ? ` · <a href="tel:${esc(tel)}">${esc(k.telefon)}</a>` : ''}${k.email ? `<br><a href="mailto:${esc(k.email)}">${esc(k.email)}</a>` : ''}</p>
+      ${c.adresa ? `<p>${esc(c.adresa)} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresa + ', Timișoara')}">hartă</a></p>` : ''}
+      <ul class="lazi">${(c.lazi || []).map(x => `<li>${esc(lada(x))}</li>`).join('')}</ul>
+      <p><span class="total">${esc(c.total)} lei</span> · ${esc(PLATA[c.plata] || c.plata)} · <span class="mut">primită ${esc(candva(c.creata_la))}</span></p>
+      <div class="camp"><label for="st-${c.id}">Starea comenzii</label><select id="st-${c.id}" data-stare>${STARI.map(([v, t]) => `<option value="${v}" ${v === c.stare ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    </article>`;
+  }).join('') || `<p class="mut">${toate ? 'Nu există nicio comandă.' : 'Nicio comandă de făcut.'}</p>`;
+}
+
+async function incarcaComenzi() {
+  msgC('Se încarcă…');
+  try {
+    comenzi = await api('GET', 'comenzi?select=*,clienti(nume,telefon,email)&order=id.desc&limit=300');
+    msgC(''); deseneazaComenzi();
+  } catch (e) { msgC(e.message, 'rau'); }
+}
+
+$('lista-comenzi').addEventListener('change', async ev => {
+  if (!('stare' in ev.target.dataset)) return;
+  const id = Number(ev.target.closest('[data-id]').dataset.id), c = comenzi.find(x => x.id === id);
+  ev.target.disabled = true;
+  try {
+    const [r] = await api('PATCH', `comenzi?id=eq.${id}&select=id,stare`, { stare: ev.target.value });
+    if (!r) throw new Error('Nu ai dreptul să schimbi comenzile.');
+    c.stare = r.stare; msgC(`${c.nr}: ${STARI.find(s => s[0] === r.stare)[1].toLowerCase()}.`, 'ok');
+  } catch (e) { msgC(`Nu s-a salvat: ${e.message}`, 'rau'); }
+  deseneazaComenzi();
+});
+$('filtre-comenzi').addEventListener('change', deseneazaComenzi);
+$('reincarca').addEventListener('click', incarcaComenzi);
+$('taburi').addEventListener('click', ev => { const t = ev.target.dataset.tab; if (!t) return; tab = t; arata(); });
+const incarcaTot = () => { incarcaComenzi(); incarca(); };
 
 function deseneaza() {
   const q = $('cauta').value.trim().toLowerCase();
@@ -172,12 +259,12 @@ $('login').addEventListener('submit', async ev => {
   $('login-msg').textContent = ''; $('intra').disabled = true;
   try {
     tineSesiune(await auth('token?grant_type=password', { email: $('email').value.trim(), password: $('parola').value }));
-    $('parola').value = ''; arata(); incarca();
+    $('parola').value = ''; arata(); incarcaTot();
   } catch (e) {
     $('login-msg').textContent = e.message === 'invalid_credentials' ? 'E-mailul sau parola nu sunt corecte.' : 'Nu am putut intra în cont. Verifică internetul și încearcă din nou.';
   } finally { $('intra').disabled = false; }
 });
-$('iesi').addEventListener('click', () => { tineSesiune(null); locuri = []; inLucru = null; arata(); });
+$('iesi').addEventListener('click', () => { tineSesiune(null); locuri = []; comenzi = []; inLucru = null; $('lista-comenzi').innerHTML = ''; $('lista').innerHTML = ''; arata(); });
 $('cauta').addEventListener('input', deseneaza);
 
 // Bifele se salvează imediat.
@@ -253,7 +340,7 @@ $('form').addEventListener('submit', async ev => {
 
 sesiune = citesteSesiune();
 arata();
-if (sesiune) incarca();
+if (sesiune) incarcaTot();
 </script>
 </body>
 </html>
